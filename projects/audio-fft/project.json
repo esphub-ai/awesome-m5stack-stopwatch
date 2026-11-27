@@ -1,0 +1,9 @@
+{
+  "id": "cb61f2c0-a305-48a3-94d1-882130222c87",
+  "name": "StopWatch Audio FFT",
+  "description": "Record the onboard microphone on M5Stack StopWatch and plot frequency bands and the dominant frequency on the round display.",
+  "boards": [
+    "m5stack/stopwatch"
+  ],
+  "upstream": "https://github.com/m5stack/M5StopWatch-UserDemo/tree/81099c784991dc77f522de1a5bf62ec5de9ae0b5/main/apps/app_fft"
+}

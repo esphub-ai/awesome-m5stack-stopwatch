@@ -1,0 +1,9 @@
+{
+  "id": "1dd0d764-eafb-4296-9e33-db7ef523cd05",
+  "name": "StopWatch Lucky Wheel",
+  "description": "Choose 2 to 18 numbered sectors, then spin the wheel with the buttons or the touchscreen to pick one.",
+  "boards": [
+    "m5stack/stopwatch"
+  ],
+  "upstream": "https://github.com/m5stack/M5StopWatch-UserDemo/tree/81099c784991dc77f522de1a5bf62ec5de9ae0b5/main/apps/app_lucky_wheel"
+}

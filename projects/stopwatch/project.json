@@ -1,0 +1,9 @@
+{
+  "id": "7c52a281-b6e4-471a-8baf-f84d5be5453d",
+  "name": "StopWatch",
+  "description": "Start, pause and resume with B. Press A to mark laps while running or reset while paused. Shows elapsed time and the four most recent lap marks.",
+  "boards": [
+    "m5stack/stopwatch"
+  ],
+  "upstream": "https://github.com/m5stack/M5StopWatch-UserDemo/tree/81099c784991dc77f522de1a5bf62ec5de9ae0b5/main/apps/app_stopwatch"
+}

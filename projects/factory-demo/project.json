@@ -1,0 +1,9 @@
+{
+  "id": "317a331e-d27a-4d2a-809a-f0f13682ff12",
+  "name": "StopWatch Factory Demo",
+  "description": "Run the M5Stack StopWatch factory V0.5 menu. Hold A and B together after boot, browse with either button, and tap an icon to open one of eight applications.",
+  "boards": [
+    "m5stack/stopwatch"
+  ],
+  "upstream": "https://github.com/m5stack/M5StopWatch-UserDemo/tree/6b4aa125288b6fe9dca661f10159f6e1e5ee785c"
+}

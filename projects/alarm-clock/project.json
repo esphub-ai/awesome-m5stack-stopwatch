@@ -1,0 +1,9 @@
+{
+  "id": "2b97b2ff-73ed-46b3-8d82-a38e7d6a7046",
+  "name": "StopWatch Alarm Clock",
+  "description": "Set a daily RTC-based alarm with the buttons, save it across reboots and dismiss its sound when it rings.",
+  "boards": [
+    "m5stack/stopwatch"
+  ],
+  "upstream": "https://github.com/m5stack/M5StopWatch-UserDemo/tree/81099c784991dc77f522de1a5bf62ec5de9ae0b5/main/apps/app_alarm_clock"
+}

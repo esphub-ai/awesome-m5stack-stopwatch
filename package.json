@@ -1,0 +1,16 @@
+{
+  "name": "awesome-m5stack-stopwatch",
+  "version": "1.0.0",
+  "description": "EspHub projects and firmware examples for M5Stack StopWatch",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/esphub-ai/awesome-m5stack-stopwatch.git"
+  },
+  "scripts": {
+    "validate": "node scripts/validate.mjs",
+    "test": "node --test tests/*.test.js"
+  }
+}

@@ -5,5 +5,7 @@
   "boards": [
     "m5stack/stopwatch"
   ],
-  "upstream": "https://github.com/m5stack/M5StopWatch-UserDemo/tree/81099c784991dc77f522de1a5bf62ec5de9ae0b5/main/apps/app_lucky_wheel"
+  "upstream": "https://github.com/m5stack/M5StopWatch-UserDemo/tree/81099c784991dc77f522de1a5bf62ec5de9ae0b5/main/apps/app_lucky_wheel",
+  "tags": [],
+  "author_id": "m5stack"
 }

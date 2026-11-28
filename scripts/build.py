@@ -154,7 +154,7 @@ def list_all_projects() -> list[str]:
     return sorted(
         entry.name
         for entry in PROJECTS_DIR.iterdir()
-        if entry.is_dir() and entry.name != "common" and (entry / "project.json").is_file()
+        if entry.is_dir() and (entry / "project.json").is_file()
     )
 
 

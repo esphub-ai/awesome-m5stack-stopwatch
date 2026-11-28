@@ -20,7 +20,7 @@ const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 function makeFakeAppBin({
   chipId = 9,
   version = "1.0.0",
-  projectName = "stopwatch",
+  projectName = "factory-demo",
   idfVersion = "v5.5.4",
   elfShaHex = "ab".repeat(32),
   extraBytes = 64,
@@ -50,23 +50,12 @@ function makeFakeWebp(payload = "demo") {
 test("repository passes full manifest and entrypoint validation", async () => {
   const { sdk, projects } = await validateRepo();
   assert.match(sdk.tag, /^v\d+\.\d+\.\d+/);
-  assert.equal(projects.length, 11);
-  const slugs = projects.map((p) => p.slug);
-  for (const expected of [
-    "alarm-clock",
-    "audio-fft",
-    "badge",
-    "bar-graph",
-    "buttons",
-    "factory-demo",
-    "fluidbox",
-    "imu",
-    "lucky-wheel",
-    "stopwatch",
-    "watch-face",
-  ]) {
-    assert.ok(slugs.includes(expected), `missing expected project ${expected}`);
-  }
+  assert.deepEqual(
+    projects.map((p) => p.slug),
+    ["bar-graph", "buttons", "factory-demo"],
+  );
+  const factoryDemo = projects.find((p) => p.slug === "factory-demo");
+  assert.equal(factoryDemo?.id, "317a331e-d27a-4d2a-809a-f0f13682ff12");
   for (const p of projects) {
     assert.deepEqual(p.boards, ["m5stack/stopwatch"]);
     assert.equal(p.repo_path, `projects/${p.slug}`);
@@ -82,39 +71,55 @@ test("detectImageContentType checks magic headers and extensions", () => {
   assert.equal(detectImageContentType(jpg, "shot.jpg"), "image/jpeg");
 });
 
-test("planBuilds handles initial push, code edits, metadata-only edits, shared inputs, and tags", () => {
-  const all = ["alarm-clock", "audio-fft", "badge", "bar-graph", "buttons", "factory-demo", "fluidbox", "imu", "lucky-wheel", "stopwatch", "watch-face"];
+test("planBuilds handles initial push, code edits, metadata-only edits, removed projects, shared inputs, and tags", () => {
+  const all = ["bar-graph", "buttons", "factory-demo"];
   const sha = "a".repeat(40);
 
   const initial = planBuilds({ allProjects: all, changedFiles: null, sha });
   assert.equal(initial.version, "a".repeat(12));
-  assert.equal(initial.buildProjects.length, 11);
+  assert.deepEqual(initial.buildProjects, all);
   assert.equal(initial.publish, true);
-  assert.equal(initial.shards.length, 3);
-  assert.deepEqual(initial.shards[0].projects, ["factory-demo"]);
+  assert.deepEqual(initial.shards, [
+    { shard: 1, projects: ["factory-demo"] },
+    { shard: 2, projects: ["bar-graph", "buttons"] },
+  ]);
 
   const singleEdit = planBuilds({
     allProjects: all,
-    changedFiles: ["projects/stopwatch/main.cpp"],
+    changedFiles: ["projects/buttons/main.cpp"],
     eventName: "pull_request",
     sha,
   });
-  assert.deepEqual(singleEdit.buildProjects, ["stopwatch"]);
-  assert.deepEqual(singleEdit.metadataProjects, ["stopwatch"]);
+  assert.deepEqual(singleEdit.buildProjects, ["buttons"]);
+  assert.deepEqual(singleEdit.metadataProjects, ["buttons"]);
   assert.equal(singleEdit.publish, false);
-  assert.deepEqual(singleEdit.shards, [{ shard: 1, projects: ["stopwatch"] }]);
+  assert.deepEqual(singleEdit.shards, [{ shard: 1, projects: ["buttons"] }]);
 
   const metaOnly = planBuilds({
     allProjects: all,
-    changedFiles: ["projects/stopwatch/project.json"],
+    changedFiles: ["projects/factory-demo/project.json"],
     eventName: "push",
     refName: "main",
     sha,
   });
   assert.deepEqual(metaOnly.buildProjects, []);
-  assert.deepEqual(metaOnly.metadataProjects, ["stopwatch"]);
+  assert.deepEqual(metaOnly.metadataProjects, ["factory-demo"]);
   assert.deepEqual(metaOnly.shards, []);
   assert.equal(metaOnly.publish, true);
+
+  const removedOnly = planBuilds({
+    allProjects: all,
+    changedFiles: [
+      "projects/removed-app/main.cpp",
+      "projects/removed-app/project.json",
+      "projects/common/helper.hpp",
+    ],
+    eventName: "pull_request",
+    sha,
+  });
+  assert.deepEqual(removedOnly.buildProjects, []);
+  assert.deepEqual(removedOnly.metadataProjects, []);
+  assert.deepEqual(removedOnly.shards, []);
 
   const sharedEdit = planBuilds({
     allProjects: all,
@@ -122,7 +127,7 @@ test("planBuilds handles initial push, code edits, metadata-only edits, shared i
     eventName: "pull_request",
     sha,
   });
-  assert.equal(sharedEdit.buildProjects.length, 11);
+  assert.deepEqual(sharedEdit.buildProjects, all);
 
   const tagged = planBuilds({
     allProjects: all,
@@ -133,14 +138,14 @@ test("planBuilds handles initial push, code edits, metadata-only edits, shared i
     sha,
   });
   assert.equal(tagged.version, "1.2.3");
-  assert.equal(tagged.buildProjects.length, 11);
+  assert.deepEqual(tagged.buildProjects, all);
   assert.equal(tagged.publish, true);
 });
 
 test("shardProjects isolates factory-demo", () => {
-  assert.deepEqual(shardProjects(["stopwatch", "factory-demo"]), [
+  assert.deepEqual(shardProjects(["buttons", "bar-graph", "factory-demo"]), [
     { shard: 1, projects: ["factory-demo"] },
-    { shard: 2, projects: ["stopwatch"] },
+    { shard: 2, projects: ["bar-graph", "buttons"] },
   ]);
 });
 
@@ -304,11 +309,11 @@ test("syncProjectMetadata and publishReleaseDir exercise /v1/uploads, R2 PUT, PU
 
     const synced = await syncProjectMetadata({
       project: {
-        slug: "stopwatch",
+        slug: "factory-demo",
         id: projectId,
-        name: "StopWatch",
-        description: "Chronograph app",
-        repo_path: "projects/stopwatch",
+        name: "StopWatch Factory Demo",
+        description: "Factory V0.5 launcher app",
+        repo_path: "projects/factory-demo",
         images: [
           {
             file: "cover.webp",
@@ -340,7 +345,7 @@ test("syncProjectMetadata and publishReleaseDir exercise /v1/uploads, R2 PUT, PU
     await writeFile(
       join(distDir, "build.json"),
       JSON.stringify({
-        project_slug: "stopwatch",
+        project_slug: "factory-demo",
         project_id: projectId,
         board_id: "m5stack/stopwatch",
         soc: "esp32s3",

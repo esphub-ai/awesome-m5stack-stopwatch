@@ -256,7 +256,7 @@ export async function validateRepo({ root = repoRoot, allowMissingId = false } =
   const sdk = await loadSdkVersion(root);
   const entries = await readdir(join(root, "projects"), { withFileTypes: true });
   const slugs = entries
-    .filter((entry) => entry.isDirectory() && entry.name !== "common")
+    .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
   if (slugs.length === 0) throw Error("No projects found under projects/");

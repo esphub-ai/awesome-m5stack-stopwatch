@@ -1,7 +1,7 @@
 {
   "id": "317a331e-d27a-4d2a-809a-f0f13682ff12",
   "name": "StopWatch Factory Demo",
-  "description": "Run the M5Stack StopWatch factory V0.5 menu. Hold A and B together after boot, browse with either button, and tap an icon to open one of eight applications.",
+  "description": "Run the official M5Stack StopWatch factory V0.5 menu with eight built-in apps: StopWatch, Watch Face, Alarm Clock, IMU, Audio FFT, Lucky Wheel, Badge, and Setup. Hold A and B together after boot, browse with either button, and tap an icon to open an app.",
   "boards": [
     "m5stack/stopwatch"
   ],

@@ -88,5 +88,5 @@ idf_component_register(
 )
 
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
-    target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -ffast-math)
+    target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -ffast-math -Wno-stringop-truncation)
 endif()

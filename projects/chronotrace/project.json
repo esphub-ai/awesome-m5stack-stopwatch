@@ -7,5 +7,17 @@
   ],
   "upstream": "https://github.com/oliverxing2025/StopWatch-ChronoTrace/tree/a4bacbd268f6491423841251260be8aebe89ae13",
   "tags": [],
-  "author_id": "esphub"
+  "author_id": "esphub",
+  "images": [
+    {
+      "file": "images/cover.png",
+      "is_cover": true
+    },
+    {
+      "file": "images/countdown.png"
+    },
+    {
+      "file": "images/shape-library.png"
+    }
+  ]
 }

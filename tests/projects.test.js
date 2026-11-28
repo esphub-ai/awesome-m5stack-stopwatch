@@ -52,7 +52,7 @@ test("repository passes full manifest and entrypoint validation", async () => {
   assert.match(sdk.tag, /^v\d+\.\d+\.\d+/);
   assert.deepEqual(
     projects.map((p) => p.slug),
-    ["bar-graph", "buttons", "factory-demo"],
+    ["factory-demo"],
   );
   const factoryDemo = projects.find((p) => p.slug === "factory-demo");
   assert.equal(factoryDemo?.id, "317a331e-d27a-4d2a-809a-f0f13682ff12");

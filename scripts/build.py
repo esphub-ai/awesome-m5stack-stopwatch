@@ -37,6 +37,7 @@ BOARDS = {
         "soc": "esp32s3",
         "flash_mb": 16,
         "flash_bus": "quad",
+        "psram": "octal",
         "m5_board_id": 30,
     },
 }
@@ -189,6 +190,10 @@ def build_project(
             defaults.write("CONFIG_ESPTOOLPY_OCT_FLASH=y\n")
         defaults.write(f'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="{partitions}"\n')
         defaults.write(f"CONFIG_ESPTOOLPY_FLASHSIZE_{board['flash_mb']}MB=y\n")
+        if board.get("psram"):
+            defaults.write("CONFIG_SPIRAM=y\nCONFIG_SPIRAM_USE_MALLOC=y\n")
+            if board["psram"] == "octal":
+                defaults.write("CONFIG_SPIRAM_MODE_OCT=y\n")
 
     dependencies = project_dir / "idf_component.yml"
     if not dependencies.is_file():

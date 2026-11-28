@@ -9,8 +9,6 @@ Every project links `eh_agent` via CMake `FetchContent` at the tag pinned in `sd
 | Project | Description | EspHub Project ID |
 |---|---|---|
 | [`factory-demo`](projects/factory-demo) | M5Stack StopWatch official factory V0.5 menu with eight built-in apps (StopWatch, Watch Face, Alarm Clock, IMU, Audio FFT, Lucky Wheel, Badge, Setup) | `317a331e-d27a-4d2a-809a-f0f13682ff12` |
-| [`buttons`](projects/buttons) | Button transition and click-count tester with color feedback | `8915fbba-dfd5-4f54-aa81-9651d7bcf9c7` |
-| [`bar-graph`](projects/bar-graph) | Animated color bar graph and peak markers on the round display | `95b1288c-c4f4-4ea6-ae63-e43946cdba18` |
 
 ## Layout
 

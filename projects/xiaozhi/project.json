@@ -1,0 +1,11 @@
+{
+  "id": "a7a8977b-ce79-4d33-9937-5fe3b9c2d6cc",
+  "name": "XiaoZhi AI Assistant",
+  "description": "XiaoZhi AI voice assistant firmware for M5Stack StopWatch featuring the 466x466 round CO5300 AMOLED LVGL UI, ES8311 full-duplex audio codec, MQTT/WebSocket voice streaming, MCP device tools, and M5PM1/M5IOE1 power management.",
+  "boards": [
+    "m5stack/stopwatch"
+  ],
+  "upstream": "https://github.com/78/xiaozhi-esp32/tree/9f0dafb2b802bcefcda95ade15c1da41d1f91e27",
+  "tags": [],
+  "author_id": "78"
+}

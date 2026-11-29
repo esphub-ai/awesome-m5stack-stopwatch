@@ -23,331 +23,25 @@ index e245876..1494527 100644
      } else {
          models_ = models_list;
      }
-diff --git a/main/boards/common/wifi_board.cc b/main/boards/common/wifi_board.cc
-index d7fa51d..04365de 100644
---- a/main/boards/common/wifi_board.cc
-+++ b/main/boards/common/wifi_board.cc
-@@ -1,4 +1,5 @@
- #include "wifi_board.h"
-+#include "eh_agent.h"
- #include "portal_settings.h"
- 
- #include "display.h"
-@@ -10,8 +11,11 @@
- #include <freertos/FreeRTOS.h>
- #include <freertos/task.h>
- #include <esp_network.h>
-+#include <cstring>
- #include <esp_log.h>
- #include <esp_mac.h>
-+#include <esp_netif.h>
-+#include <esp_wifi.h>
- #include <utility>
- 
- #include <material_symbols.h>
-@@ -24,6 +28,47 @@
- 
- static const char *TAG = "WifiBoard";
- 
-+static bool esphub_station_has_ip(std::string* out_ip = nullptr) {
-+    esp_netif_t* sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-+    if (!sta) {
-+        return false;
-+    }
-+    esp_netif_ip_info_t ip_info{};
-+    if (esp_netif_get_ip_info(sta, &ip_info) != ESP_OK || ip_info.ip.addr == 0) {
-+        return false;
-+    }
-+    if (out_ip) {
-+        char buf[16];
-+        snprintf(buf, sizeof(buf), IPSTR, IP2STR(&ip_info.ip));
-+        *out_ip = buf;
-+    }
-+    return true;
-+}
-+
-+static bool esphub_station_ap_info(wifi_ap_record_t& ap) {
-+    memset(&ap, 0, sizeof(ap));
-+    return esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
-+}
-+
-+static std::string esphub_station_ssid() {
-+    wifi_ap_record_t ap;
-+    if (!esphub_station_ap_info(ap)) {
-+        return "";
-+    }
-+    return std::string(reinterpret_cast<const char*>(ap.ssid),
-+                       strnlen(reinterpret_cast<const char*>(ap.ssid), sizeof(ap.ssid)));
-+}
-+
-+static int8_t esphub_station_rssi() {
-+    wifi_ap_record_t ap;
-+    return esphub_station_ap_info(ap) ? ap.rssi : -100;
-+}
-+
-+static uint8_t esphub_station_channel() {
-+    wifi_ap_record_t ap;
-+    return esphub_station_ap_info(ap) ? ap.primary : 0;
-+}
-+
- // Connection timeout in seconds
- static constexpr int CONNECT_TIMEOUT_SEC = 60;
- 
-@@ -50,17 +95,17 @@ std::string WifiBoard::GetBoardType() {
-     return "wifi";
- }
- 
--void WifiBoard::StartNetwork() {
-+void WifiBoard::EnsureWifiManagerInitialized() {
-+    if (wifi_manager_initialized_) {
-+        return;
-+    }
-     auto& wifi_manager = WifiManager::GetInstance();
- 
--    // Initialize WiFi manager
-     WifiManagerConfig config;
-     config.ssid_prefix = "Xiaozhi";
-     config.language = Lang::CODE;
-     config.advanced_groups = MakeXiaozhiPortalSettings();
- 
--    // Set a DHCP hostname so the router shows a friendly name instead of "espressif".
--    // Uses the same "<prefix>-<last 2 MAC bytes>" scheme as the config AP SSID.
-     uint8_t mac[6];
-     if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK) {
-         char hostname[32];
-@@ -69,7 +114,6 @@ void WifiBoard::StartNetwork() {
-     }
-     wifi_manager.Initialize(config);
- 
--    // Set unified event callback - forward to NetworkEvent with SSID data
-     wifi_manager.SetEventCallback([this](WifiEvent event, const std::string& data) {
-         switch (event) {
-             case WifiEvent::Scanning:
-@@ -92,9 +136,53 @@ void WifiBoard::StartNetwork() {
-                 break;
-         }
-     });
-+    wifi_manager_initialized_ = true;
-+}
-+
-+void WifiBoard::StartNetwork() {
-+    // EspHub owns the Wi-Fi station by default using saved credentials.
-+    // Wait asynchronously so StartNetwork() returns immediately as expected by Application.
-+    xTaskCreate([](void* arg) {
-+        auto* board = static_cast<WifiBoard*>(arg);
-+        auto wait_for_ip = [](int timeout_ms) {
-+            int64_t deadline = esp_timer_get_time() + static_cast<int64_t>(timeout_ms) * 1000;
-+            while (esp_timer_get_time() < deadline) {
-+                if (esphub_station_has_ip()) {
-+                    return true;
-+                }
-+                vTaskDelay(pdMS_TO_TICKS(200));
-+            }
-+            return esphub_station_has_ip();
-+        };
-+
-+        if (!wait_for_ip(15000)) {
-+            auto& ssid_manager = SsidManager::GetInstance();
-+            for (const auto& item : ssid_manager.GetSsidList()) {
-+                if (!eh_wifi_join(item.ssid.c_str(), item.password.c_str(), false)) {
-+                    continue;
-+                }
-+                int64_t deadline = esp_timer_get_time() + 15LL * 1000 * 1000;
-+                while (esp_timer_get_time() < deadline) {
-+                    const char* state = eh_wifi_join_state();
-+                    if (strcmp(state, "joining") != 0) {
-+                        break;
-+                    }
-+                    vTaskDelay(pdMS_TO_TICKS(200));
-+                }
-+                if (esphub_station_has_ip()) {
-+                    break;
-+                }
-+            }
-+        }
- 
--    // Try to connect or enter config mode
--    TryWifiConnect();
-+        if (esphub_station_has_ip()) {
-+            board->OnNetworkEvent(NetworkEvent::Connected, esphub_station_ssid());
-+        } else {
-+            vTaskDelay(pdMS_TO_TICKS(1500));
-+            board->StartWifiConfigMode();
-+        }
-+        vTaskDelete(NULL);
-+    }, "esphub_wifi", 4096, this, 2, NULL);
- }
- 
- void WifiBoard::TryWifiConnect() {
-@@ -171,6 +259,8 @@ void WifiBoard::StartWifiConfigMode() {
-     in_config_mode_ = true;
-     // Transition to wifi configuring state
-     Application::GetInstance().SetDeviceState(kDeviceStateWifiConfiguring);
-+    ESP_ERROR_CHECK(eh_wifi_set_managed(false));
-+    EnsureWifiManagerInitialized();
- #ifdef CONFIG_USE_HOTSPOT_WIFI_PROVISIONING
-     auto& wifi_manager = WifiManager::GetInstance();
- 
-@@ -212,7 +302,9 @@ void WifiBoard::EnterWifiConfigMode() {
- 
-             // Stop any ongoing connection attempt
-             esp_timer_stop(board->connect_timer_);
--            WifiManager::GetInstance().StopStation();
-+            if (board->wifi_manager_initialized_) {
-+                WifiManager::GetInstance().StopStation();
-+            }
- 
-             // Enter config mode
-             board->StartWifiConfigMode();
-@@ -229,13 +321,19 @@ void WifiBoard::EnterWifiConfigMode() {
- 
-     // Stop any ongoing connection attempt
-     esp_timer_stop(connect_timer_);
--    WifiManager::GetInstance().StopStation();
-+    if (wifi_manager_initialized_) {
-+        WifiManager::GetInstance().StopStation();
-+    }
- 
-     StartWifiConfigMode();
- }
- 
- bool WifiBoard::IsInWifiConfigMode() const {
--    return WifiManager::GetInstance().IsConfigMode();
-+    return in_config_mode_;
-+}
-+
-+bool WifiBoard::IsStationConnected() const {
-+    return !in_config_mode_ && esphub_station_has_ip();
- }
- 
- NetworkInterface* WifiBoard::GetNetwork() {
-@@ -244,16 +342,14 @@ NetworkInterface* WifiBoard::GetNetwork() {
- }
- 
- const char* WifiBoard::GetNetworkStateIcon() {
--    auto& wifi = WifiManager::GetInstance();
--
--    if (wifi.IsConfigMode()) {
-+    if (in_config_mode_) {
-         return MATERIAL_SYMBOLS_WIFI;
-     }
--    if (!wifi.IsConnected()) {
-+    if (!esphub_station_has_ip()) {
-         return MATERIAL_SYMBOLS_WIFI_OFF;
-     }
- 
--    int rssi = wifi.GetRssi();
-+    int rssi = esphub_station_rssi();
-     if (rssi >= -65) {
-         return MATERIAL_SYMBOLS_WIFI;
-     } else if (rssi >= -75) {
-@@ -263,16 +359,17 @@ const char* WifiBoard::GetNetworkStateIcon() {
- }
- 
- std::string WifiBoard::GetBoardJson() {
--    auto& wifi = WifiManager::GetInstance();
-+    std::string ip;
-+    esphub_station_has_ip(&ip);
-     std::string json = R"({"type":")" + std::string(BOARD_TYPE) + R"(",)";
-     json += R"("name":")" + std::string(BOARD_NAME) + R"(",)";
-     json += R"("manufacturer":")" + std::string(BOARD_MANUFACTURER) + R"(",)";
- 
--    if (!wifi.IsConfigMode()) {
--        json += R"("ssid":")" + wifi.GetSsid() + R"(",)";
--        json += R"("rssi":)" + std::to_string(wifi.GetRssi()) + R"(,)";
--        json += R"("channel":)" + std::to_string(wifi.GetChannel()) + R"(,)";
--        json += R"("ip":")" + wifi.GetIpAddress() + R"(",)";
-+    if (!in_config_mode_) {
-+        json += R"("ssid":")" + esphub_station_ssid() + R"(",)";
-+        json += R"("rssi":)" + std::to_string(esphub_station_rssi()) + R"(,)";
-+        json += R"("channel":)" + std::to_string(esphub_station_channel()) + R"(,)";
-+        json += R"("ip":")" + ip + R"(",)";
-     }
- 
-     json += R"("mac":")" + SystemInfo::GetMacAddress() + R"("})";
-@@ -280,20 +377,23 @@ std::string WifiBoard::GetBoardJson() {
- }
- 
- void WifiBoard::SetPowerSaveLevel(PowerSaveLevel level) {
--    WifiPowerSaveLevel wifi_level;
-+    if (in_config_mode_) {
-+        return;
-+    }
-+    wifi_ps_type_t ps = WIFI_PS_NONE;
-     switch (level) {
-         case PowerSaveLevel::LOW_POWER:
--            wifi_level = WifiPowerSaveLevel::LOW_POWER;
-+            ps = WIFI_PS_MAX_MODEM;
-             break;
-         case PowerSaveLevel::BALANCED:
--            wifi_level = WifiPowerSaveLevel::BALANCED;
-+            ps = WIFI_PS_MIN_MODEM;
-             break;
-         case PowerSaveLevel::PERFORMANCE:
-         default:
--            wifi_level = WifiPowerSaveLevel::PERFORMANCE;
-+            ps = WIFI_PS_NONE;
-             break;
-     }
--    WifiManager::GetInstance().SetPowerSaveLevel(wifi_level);
-+    esp_wifi_set_ps(ps);
- }
- 
- std::string WifiBoard::GetDeviceStatusJson() {
-@@ -330,11 +430,10 @@ std::string WifiBoard::GetDeviceStatusJson() {
-     }
- 
-     // Network
--    auto& wifi = WifiManager::GetInstance();
-     auto network = cJSON_CreateObject();
-     cJSON_AddStringToObject(network, "type", "wifi");
--    cJSON_AddStringToObject(network, "ssid", wifi.GetSsid().c_str());
--    int rssi = wifi.GetRssi();
-+    cJSON_AddStringToObject(network, "ssid", esphub_station_ssid().c_str());
-+    int rssi = esphub_station_rssi();
-     const char* signal = rssi >= -60 ? "strong" : (rssi >= -70 ? "medium" : "weak");
-     cJSON_AddStringToObject(network, "signal", signal);
-     cJSON_AddItemToObject(root, "network", network);
-diff --git a/main/boards/common/wifi_board.h b/main/boards/common/wifi_board.h
-index 7ee973c..969d6c5 100644
---- a/main/boards/common/wifi_board.h
-+++ b/main/boards/common/wifi_board.h
-@@ -10,7 +10,9 @@ class WifiBoard : public Board {
- protected:
-     esp_timer_handle_t connect_timer_ = nullptr;
-     bool in_config_mode_ = false;
-+    bool wifi_manager_initialized_ = false;
-     NetworkEventCallback network_event_callback_ = nullptr;
-+    void EnsureWifiManagerInitialized();
- 
-     virtual std::string GetBoardJson() override;
- 
-@@ -64,6 +66,7 @@ public:
-      * Check if in WiFi config mode
-      */
-     bool IsInWifiConfigMode() const;
-+    bool IsStationConnected() const;
- };
- 
- #endif // WIFI_BOARD_H
-diff --git a/main/boards/m5stack/stopwatch/m5stack_stopwatch.cc b/main/boards/m5stack/stopwatch/m5stack_stopwatch.cc
-index d9f0027..38d9b51 100644
---- a/main/boards/m5stack/stopwatch/m5stack_stopwatch.cc
-+++ b/main/boards/m5stack/stopwatch/m5stack_stopwatch.cc
-@@ -237,7 +237,7 @@ private:
-         // Button1: wake / toggle conversation
-         button1_.OnClick([this]() {
-             auto& app = Application::GetInstance();
--            if (app.GetDeviceState() == kDeviceStateStarting && !WifiManager::GetInstance().IsConnected()) {
-+            if (app.GetDeviceState() == kDeviceStateStarting && !IsStationConnected()) {
-                 EnterWifiConfigMode();
-                 return;
-             }
 diff --git a/main/main.cc b/main/main.cc
-index f7e8bc3..9bfb928 100755
+index f7e8bc3..c0dda38 100755
 --- a/main/main.cc
 +++ b/main/main.cc
-@@ -13,14 +13,11 @@
+@@ -1,3 +1,4 @@
++#include <cstring>
+ #include <esp_log.h>
+ #include <esp_err.h>
+ #include <nvs.h>
+@@ -6,21 +7,36 @@
+ #include <esp_event.h>
+ #include <freertos/FreeRTOS.h>
+ #include <freertos/task.h>
++#include <ssid_manager.h>
+ 
++#include "eh_agent.h"
+ #include "application.h"
+ 
+ #define TAG "main"
  
  extern "C" void app_main(void)
  {
@@ -357,12 +51,28 @@ index f7e8bc3..9bfb928 100755
 -        ESP_LOGW(TAG, "Erasing NVS flash to fix corruption");
 -        ESP_ERROR_CHECK(nvs_flash_erase());
 -        ret = nvs_flash_init();
-+    // EspHub already initialized NVS and the default event loop.
-+    esp_err_t err = esp_event_loop_create_default();
-+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-+        ESP_ERROR_CHECK(err);
++    // EspHub already initialized NVS and the default event loop; never erase NVS.
++    ESP_ERROR_CHECK(nvs_flash_init());
++
++    // Import EspHub-saved Wi-Fi networks into XiaoZhi's own SsidManager (MRU first).
++    eh_wifi_config_t nets[EH_WIFI_MAX];
++    int n = eh_wifi_list(nets, EH_WIFI_MAX);
++    int count = n < EH_WIFI_MAX ? n : EH_WIFI_MAX;
++    auto& ssid_manager = SsidManager::GetInstance();
++    for (int i = count - 1; i >= 0; --i) {
++        bool same = false;
++        for (const auto& item : ssid_manager.GetSsidList()) {
++            if (item.ssid == nets[i].ssid && item.password == nets[i].password) {
++                same = true;
++                break;
++            }
++        }
++        if (!same) {
++            ssid_manager.AddSsid(nets[i].ssid, nets[i].password);
++        }
      }
 -    ESP_ERROR_CHECK(ret);
++    memset(nets, 0, sizeof(nets));
  
      // Initialize and run the application
      auto& app = Application::GetInstance();

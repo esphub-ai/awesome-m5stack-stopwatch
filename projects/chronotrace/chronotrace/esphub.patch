@@ -1,5 +1,5 @@
 diff --git a/main/wifi_setup.c b/main/wifi_setup.c
-index b4ab582..7bcf9db 100644
+index b4ab582..74655fb 100644
 --- a/main/wifi_setup.c
 +++ b/main/wifi_setup.c
 @@ -1,4 +1,5 @@
@@ -8,235 +8,20 @@ index b4ab582..7bcf9db 100644
  
  #include <ctype.h>
  #include <stdio.h>
-@@ -123,29 +124,37 @@ static void start_sntp(void)
-     esp_sntp_init();
- }
- 
-+static bool esphub_sta_has_ip(void)
-+{
-+    esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-+    if (!sta) return false;
-+    esp_netif_ip_info_t ip_info = {0};
-+    return esp_netif_get_ip_info(sta, &ip_info) == ESP_OK && ip_info.ip.addr != 0;
-+}
-+
- static void start_station(void)
- {
-     if (!s_enabled) {
-         s_state = WIFI_SETUP_UNCONFIGURED;
-         return;
-     }
-+    if (esphub_sta_has_ip()) {
-+        s_has_credentials = true;
-+        s_state = WIFI_SETUP_CONNECTED;
-+        start_sntp();
-+        return;
-+    }
-     if (!s_has_credentials) {
-         s_state = WIFI_SETUP_UNCONFIGURED;
-         return;
-     }
--    wifi_config_t config = {0};
--    strlcpy((char *)config.sta.ssid, s_ssid, sizeof(config.sta.ssid));
--    strlcpy((char *)config.sta.password, s_password, sizeof(config.sta.password));
--    config.sta.threshold.authmode = WIFI_AUTH_OPEN;
--    config.sta.pmf_cfg.capable = true;
--    config.sta.pmf_cfg.required = false;
--    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_mode(WIFI_MODE_STA));
--    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_config(WIFI_IF_STA, &config));
-     s_retry_count = 0;
-     s_state = WIFI_SETUP_CONNECTING;
--    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_start());
--    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_connect());
--    ESP_LOGI(TAG, "connecting to saved Wi-Fi network");
-+    if (!eh_wifi_join(s_ssid, s_password, false)) {
-+        ESP_LOGW(TAG, "EspHub Wi-Fi join busy or unavailable; waiting for managed STA");
-+    } else {
-+        ESP_LOGI(TAG, "connecting to saved Wi-Fi network via EspHub");
-+    }
- }
- 
- static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
-@@ -166,15 +175,17 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
-                  WIFI_RETRY_LIMIT);
-         if (s_retry_count++ < WIFI_RETRY_LIMIT) {
-             s_state = WIFI_SETUP_CONNECTING;
--            esp_wifi_connect();
-         } else {
-             s_state = WIFI_SETUP_ERROR;
-             ESP_LOGW(TAG, "saved Wi-Fi connection failed after retries");
-         }
-     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-         s_retry_count = 0;
--        s_state = WIFI_SETUP_CONNECTED;
--        start_sntp();
-+        s_has_credentials = true;
-+        if (s_enabled) {
-+            s_state = WIFI_SETUP_CONNECTED;
-+            start_sntp();
-+        }
-         ESP_LOGI(TAG, "Wi-Fi connected; background SNTP enabled");
-     }
- }
-@@ -350,6 +361,16 @@ static void stop_portal(void)
-         s_httpd = NULL;
-     }
-     esp_wifi_stop();
-+    esp_wifi_deinit();
-+    if (s_ap_netif) {
-+        esp_netif_destroy_default_wifi(s_ap_netif);
-+        s_ap_netif = NULL;
-+    }
-+    if (s_sta_netif) {
-+        esp_netif_destroy_default_wifi(s_sta_netif);
-+        s_sta_netif = NULL;
-+    }
-+    ESP_ERROR_CHECK_WITHOUT_ABORT(eh_wifi_set_managed(true));
- }
- 
- static void control_task(void *arg)
-@@ -378,16 +399,9 @@ static void control_task(void *arg)
- esp_err_t wifi_setup_init(bool enabled)
- {
-     if (s_wifi_ready) return ESP_OK;
--    esp_err_t err = esp_netif_init();
--    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err;
--    err = esp_event_loop_create_default();
-+    // EspHub already initialized esp_netif, the default event loop, and WIFI_STA_DEF.
-+    esp_err_t err = esp_event_loop_create_default();
-     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err;
--    s_sta_netif = esp_netif_create_default_wifi_sta();
--    s_ap_netif = esp_netif_create_default_wifi_ap();
--    if (!s_sta_netif || !s_ap_netif) return ESP_FAIL;
--    wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();
--    if ((err = esp_wifi_init(&config)) != ESP_OK) return err;
--    esp_wifi_set_storage(WIFI_STORAGE_RAM);
-     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
-                                                              wifi_event, NULL));
-     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
-@@ -396,7 +410,7 @@ esp_err_t wifi_setup_init(bool enabled)
+@@ -395,6 +396,16 @@ esp_err_t wifi_setup_init(bool enabled)
+     s_wifi_ready = true;
      s_enabled = enabled;
      load_credentials();
++    if (!s_has_credentials) {
++        eh_wifi_config_t nets[EH_WIFI_MAX];
++        int n = eh_wifi_list(nets, EH_WIFI_MAX);
++        if (n > 0 && nets[0].ssid[0] != '\0') {
++            strlcpy(s_ssid, nets[0].ssid, sizeof(s_ssid));
++            strlcpy(s_password, nets[0].password, sizeof(s_password));
++            s_has_credentials = true;
++        }
++        memset(nets, 0, sizeof(nets));
++    }
      xTaskCreate(control_task, "wifi_ctl", 4096, NULL, 3, &s_control_task);
--    if (s_enabled && s_has_credentials) start_station();
-+    if (s_enabled) start_station();
+     if (s_enabled && s_has_credentials) start_station();
      return ESP_OK;
- }
- 
-@@ -407,20 +421,14 @@ esp_err_t wifi_setup_set_enabled(bool enabled)
-     s_enabled = enabled;
-     if (!enabled) {
-         if (esp_sntp_enabled()) esp_sntp_stop();
--        // Keep the initialized driver and its DMA-capable buffers allocated.
--        // Releasing them here makes a later start fail on the fragmented
--        // internal heap once BLE, audio, and rendering are all active.
--        s_scanning = true;
--        esp_wifi_disconnect();
--        s_scanning = false;
-+        // Keep EspHub's managed Wi-Fi station intact; only pause ChronoTrace networking.
-         s_retry_count = 0;
-         s_state = WIFI_SETUP_UNCONFIGURED;
--        ESP_LOGI(TAG, "Wi-Fi disabled from settings");
-+        ESP_LOGI(TAG, "ChronoTrace Wi-Fi usage paused from settings");
-         return ESP_OK;
-     }
-     ESP_LOGI(TAG, "Wi-Fi enabled from settings");
--    if (s_has_credentials) start_station();
--    else s_state = WIFI_SETUP_UNCONFIGURED;
-+    start_station();
-     return ESP_OK;
- }
- 
-@@ -434,7 +442,13 @@ esp_err_t wifi_setup_start_portal(void)
-     if (!s_wifi_ready) return ESP_ERR_INVALID_STATE;
-     if (s_portal_running) return ESP_OK;
-     if (esp_sntp_enabled()) esp_sntp_stop();
--    esp_wifi_stop();
-+    ESP_RETURN_ON_ERROR(eh_wifi_set_managed(false), TAG, "release EspHub Wi-Fi");
-+    s_sta_netif = esp_netif_create_default_wifi_sta();
-+    s_ap_netif = esp_netif_create_default_wifi_ap();
-+    if (!s_sta_netif || !s_ap_netif) return ESP_FAIL;
-+    wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
-+    ESP_RETURN_ON_ERROR(esp_wifi_init(&init_cfg), TAG, "init portal Wi-Fi");
-+    esp_wifi_set_storage(WIFI_STORAGE_RAM);
-     wifi_config_t ap = {0};
-     strlcpy((char *)ap.ap.ssid, PORTAL_SSID, sizeof(ap.ap.ssid));
-     strlcpy((char *)ap.ap.password, PORTAL_PASSWORD, sizeof(ap.ap.password));
-@@ -484,13 +498,10 @@ esp_err_t wifi_setup_scan(char (*ssids)[33], size_t capacity, size_t *count)
-     // driver. Keep that driver and its allocations alive: stopping and
-     // immediately restarting it caused memory churn and reconnect failures on
-     // the Wi-Fi + BLE build. Only start a temporary station when Wi-Fi was off.
-+    // Scan directly on EspHub's active STA driver without changing mode or disconnecting.
-     esp_err_t err = ESP_OK;
--    if (!was_enabled || previous_state == WIFI_SETUP_UNCONFIGURED) {
--        err = esp_wifi_set_mode(WIFI_MODE_STA);
--        if (err == ESP_OK) err = esp_wifi_start();
--    }
-     wifi_scan_config_t scan = {0};
--    if (err == ESP_OK) err = esp_wifi_scan_start(&scan, true);
-+    err = esp_wifi_scan_start(&scan, true);
-     uint16_t found = 0;
-     if (err == ESP_OK) err = esp_wifi_scan_get_ap_num(&found);
-     if (found > 20) found = 20;
-@@ -519,17 +530,8 @@ esp_err_t wifi_setup_scan(char (*ssids)[33], size_t capacity, size_t *count)
-     free(records);
-     s_scanning = false;
-     if (!was_enabled) {
--        // The scan may have started the station driver. Leave its buffers in
--        // place for the next On tap, but end all radio association activity.
--        esp_wifi_disconnect();
-         s_state = WIFI_SETUP_UNCONFIGURED;
--    } else if (s_has_credentials &&
--               (s_disconnected_during_scan || previous_state != WIFI_SETUP_CONNECTED)) {
--        s_retry_count = 0;
--        s_state = WIFI_SETUP_CONNECTING;
--        const esp_err_t connect_err = esp_wifi_connect();
--        if (err == ESP_OK && connect_err != ESP_OK) err = connect_err;
--    } else if (previous_state == WIFI_SETUP_CONNECTED) {
-+    } else if (esphub_sta_has_ip() || previous_state == WIFI_SETUP_CONNECTED) {
-         s_state = WIFI_SETUP_CONNECTED;
-     }
-     ESP_LOGI(TAG, "device UI scan found %u networks", (unsigned)*count);
-@@ -553,38 +555,16 @@ esp_err_t wifi_setup_connect(const char *ssid, const char *password,
-     s_enabled = true;
-     if (s_portal_running) {
-         stop_portal();
--        start_station();
--        return ESP_OK;
-     }
--
--    // The device-side editor is entered from an already running STA driver.
--    // Stopping and immediately restarting that driver races its asynchronous
--    // DISCONNECTED event and can leave the newly saved credentials idle until
--    // the next reboot. Reconfigure the live STA instead, suppressing the
--    // intentional disconnect from the retry handler.
-     if (esp_sntp_enabled()) esp_sntp_stop();
--    wifi_config_t config = {0};
--    strlcpy((char *)config.sta.ssid, s_ssid, sizeof(config.sta.ssid));
--    strlcpy((char *)config.sta.password, s_password,
--            sizeof(config.sta.password));
--    config.sta.threshold.authmode = WIFI_AUTH_OPEN;
--    config.sta.pmf_cfg.capable = true;
--    config.sta.pmf_cfg.required = false;
--    s_scanning = true;
--    esp_wifi_disconnect();
--    err = esp_wifi_set_mode(WIFI_MODE_STA);
--    if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, &config);
-     s_retry_count = 0;
-     s_state = WIFI_SETUP_CONNECTING;
--    if (err == ESP_OK) err = esp_wifi_connect();
--    s_scanning = false;
--    if (err != ESP_OK) {
-+    if (!eh_wifi_join(s_ssid, s_password, false)) {
-         s_state = WIFI_SETUP_ERROR;
--        ESP_LOGE(TAG, "live Wi-Fi reconfiguration failed: %s",
--                 esp_err_to_name(err));
--        return err;
-+        ESP_LOGE(TAG, "EspHub Wi-Fi join failed");
-+        return ESP_FAIL;
-     }
--    ESP_LOGI(TAG, "connecting with updated device-UI credentials");
-+    ESP_LOGI(TAG, "connecting with updated device-UI credentials via EspHub");
-     return ESP_OK;
- }
- 

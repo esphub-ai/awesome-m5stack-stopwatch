@@ -1,3 +1,196 @@
+diff --git a/main/ble_setup.c b/main/ble_setup.c
+index dcf387f..e4cbb60 100644
+--- a/main/ble_setup.c
++++ b/main/ble_setup.c
+@@ -448,8 +448,12 @@ esp_err_t ble_setup_start(void)
+ 
+ esp_err_t ble_setup_stop(void)
+ {
+-    if (!s_initialized) return ESP_OK;
+     s_enabled = false;
++    s_time_request_pending = false;
++    if (!s_initialized) {
++        s_state = BLE_SETUP_OFF;
++        return ESP_OK;
++    }
+     if (s_state == BLE_SETUP_ADVERTISING) ble_gap_adv_stop();
+     int rc = nimble_port_stop();
+     if (rc != 0) {
+@@ -461,7 +465,6 @@ esp_err_t ble_setup_stop(void)
+         ble_svc_hid_reset();
+         s_initialized = false;
+         s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+-        s_time_request_pending = false;
+         s_state = BLE_SETUP_OFF;
+     }
+     return err;
+@@ -473,30 +476,7 @@ esp_err_t ble_setup_set_enabled(bool enabled)
+         s_enabled = true;
+         return s_initialized ? ble_setup_make_discoverable() : ble_setup_start();
+     }
+-    s_enabled = false;
+-    s_time_request_pending = false;
+-    if (!s_initialized) {
+-        s_state = BLE_SETUP_OFF;
+-        return ESP_OK;
+-    }
+-    if (ble_gap_adv_active()) {
+-        const int rc = ble_gap_adv_stop();
+-        if (rc != 0 && rc != BLE_HS_EALREADY) {
+-            ESP_LOGW(TAG, "advertising suspend failed: %d", rc);
+-            return ESP_FAIL;
+-        }
+-    }
+-    if (s_conn_handle != BLE_HS_CONN_HANDLE_NONE) {
+-        const int rc = ble_gap_terminate(s_conn_handle,
+-                                         BLE_ERR_REM_USER_CONN_TERM);
+-        if (rc != 0 && rc != BLE_HS_EALREADY) {
+-            ESP_LOGW(TAG, "connection suspend failed: %d", rc);
+-            return ESP_FAIL;
+-        }
+-    }
+-    s_state = BLE_SETUP_OFF;
+-    ESP_LOGI(TAG, "Bluetooth suspended; host memory retained");
+-    return ESP_OK;
++    return ble_setup_stop();
+ }
+ 
+ esp_err_t ble_setup_make_discoverable(void)
+diff --git a/main/display.c b/main/display.c
+index e12a5a4..47e8dc7 100644
+--- a/main/display.c
++++ b/main/display.c
+@@ -30,6 +30,9 @@ static DMA_ATTR uint16_t s_band_buf[2][BAND_PIXELS];
+ static esp_lcd_panel_handle_t s_panel;
+ static esp_lcd_panel_io_handle_t s_io;
+ static SemaphoreHandle_t s_buffers_free;
++// Only the rendering thread selects and submits bands.
++static unsigned s_next_band_buffer;
++static bool s_redraw_needed;
+ static SemaphoreHandle_t s_brightness_lock;
+ 
+ // CO5300 sequence derived from M5Stack's official StopWatch ESP-IDF/M5GFX HAL.
+@@ -128,21 +131,34 @@ esp_err_t display_init(void)
+ uint16_t *display_acquire_band(void)
+ {
+     xSemaphoreTake(s_buffers_free, portMAX_DELAY);
+-    static unsigned next;
+-    return s_band_buf[next++ & 1U];
++    return s_band_buf[s_next_band_buffer];
+ }
+ 
+ esp_err_t display_flush_band(int band_index, const uint16_t *buffer)
+ {
+-    const int y0 = band_index * BAND_ROWS;
+-    if (y0 >= LCD_V_RES) {
+-        return ESP_ERR_INVALID_ARG;
++    esp_err_t err = ESP_ERR_INVALID_ARG;
++    if (band_index >= 0 && band_index < BAND_COUNT) {
++        const int y0 = band_index * BAND_ROWS;
++        int y1 = y0 + BAND_ROWS;
++        if (y1 > LCD_V_RES) y1 = LCD_V_RES;
++        err = esp_lcd_panel_draw_bitmap(s_panel, 0, y0, LCD_H_RES, y1, buffer);
+     }
+-    int y1 = y0 + BAND_ROWS;
+-    if (y1 > LCD_V_RES) {
+-        y1 = LCD_V_RES;
++    if (err == ESP_OK) {
++        s_next_band_buffer ^= 1U;
++    } else {
++        // A rejected band has no completion callback. Reuse this buffer next:
++        // its neighbour may still be in flight.
++        xSemaphoreGive(s_buffers_free);
++        s_redraw_needed = true;
+     }
+-    return esp_lcd_panel_draw_bitmap(s_panel, 0, y0, LCD_H_RES, y1, buffer);
++    return err;
++}
++
++bool display_take_redraw_request(void)
++{
++    const bool needed = s_redraw_needed;
++    s_redraw_needed = false;
++    return needed;
+ }
+ 
+ esp_err_t display_set_brightness(uint8_t level)
+diff --git a/main/display.h b/main/display.h
+index 3052f74..9d98857 100644
+--- a/main/display.h
++++ b/main/display.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <stdbool.h>
+ #include <stdint.h>
+ 
+ #include "esp_err.h"
+@@ -11,5 +12,8 @@ esp_err_t display_init(void);
+ uint16_t *display_acquire_band(void);
+ esp_err_t display_flush_band(int band_index, const uint16_t *buffer);
+ 
++// Consume a failed band submission so retained screens can redraw.
++bool display_take_redraw_request(void);
++
+ // AMOLED register brightness, 0..255.
+ esp_err_t display_set_brightness(uint8_t level);
+diff --git a/main/main.c b/main/main.c
+index a8dd299..cba7c20 100644
+--- a/main/main.c
++++ b/main/main.c
+@@ -2474,18 +2474,11 @@ void app_main(void)
+     } else {
+         render_show_boot_splash(s_settings.language);
+     }
+-    // Reserve NimBLE's contiguous internal-memory allocation before Wi-Fi.
+-    // When Bluetooth is off, suspend radio activity but retain that allocation
+-    // so the settings toggle can turn it back on reliably at runtime.
+-    if (ble_setup_start() != ESP_OK) {
+-        ESP_LOGW(TAG, "Bluetooth host reservation failed");
+-    } else if (!s_settings.bluetooth_enabled) {
+-        ble_setup_set_enabled(false);
+-    }
+-    // BLE controller needs a sizeable contiguous internal-memory allocation.
+-    // Reserve it before the Wi-Fi driver claims its RX/TX buffers; otherwise a
+-    // saved Bluetooth connection can fail at boot and trip the controller
+-    // assertion watchdog. Wi-Fi/LwIP buffers are configured to prefer PSRAM.
++    // When enabled, start BLE ahead of Wi-Fi while internal RAM is contiguous.
++    // A disabled radio must leave that RAM available to LCD DMA and the Hub.
++    if (ble_setup_set_enabled(s_settings.bluetooth_enabled) != ESP_OK) {
++        ESP_LOGW(TAG, "could not apply Bluetooth setting");
++    }
+     if (wifi_setup_init(s_settings.wifi_enabled) != ESP_OK) {
+         ESP_LOGW(TAG, "continuing without Wi-Fi setup");
+     } else {
+diff --git a/main/render.c b/main/render.c
+index 7271a40..f853b1e 100644
+--- a/main/render.c
++++ b/main/render.c
+@@ -2862,6 +2862,10 @@ bool render_frame(void)
+     static uint32_t wifi_editor_revision_seen;
+     static uint32_t weather_revision_seen;
+     if (s_network_busy) return false;
++    if (display_take_redraw_request()) {
++        s_force_full = true;
++        was_handwriting = false;
++    }
+     if (s_theme != s_requested_theme) {
+         s_theme = s_requested_theme;
+         build_color_lut();
+diff --git a/main/sim.c b/main/sim.c
+index 7308129..3174dbd 100644
+--- a/main/sim.c
++++ b/main/sim.c
+@@ -81,7 +81,8 @@ static uint16_t s_cell_start[GRID_CELLS + 1];
+ // If that is ever not enough the pass says so rather than quietly dropping
+ // pairs, and relaxation falls back to walking the grid itself.
+ #define PAIR_MAX 24576
+-static uint16_t s_pair[PAIR_MAX];
++// Sequential CPU-only scratch; reserve internal DMA memory for the panel and audio.
++static EXT_RAM_BSS_ATTR uint16_t s_pair[PAIR_MAX];
+ static uint32_t s_pair_off[PARTICLE_MAX + 1];
+ static bool s_pairs_valid;
+ static uint16_t s_cursor[GRID_CELLS];
 diff --git a/main/wifi_setup.c b/main/wifi_setup.c
 index b4ab582..74655fb 100644
 --- a/main/wifi_setup.c

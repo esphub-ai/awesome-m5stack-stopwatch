@@ -10,7 +10,7 @@ Every project links `eh_agent` via CMake `FetchContent` at the tag pinned in `sd
 |---|---|---|
 | [`chronotrace`](projects/chronotrace) | Interactive particle-fluid watch experience with digital/analogue particle clocks, countdown timer, 40 shapes, 9 animations, custom drawings, weather, and BLE time calibration | `fd73e486-fd93-46e5-85df-d3e7187f9625` |
 | [`factory-demo`](projects/factory-demo) | M5Stack StopWatch official factory V0.5 menu with eight built-in apps (StopWatch, Watch Face, Alarm Clock, IMU, Audio FFT, Lucky Wheel, Badge, Setup) | `317a331e-d27a-4d2a-809a-f0f13682ff12` |
-| [`xiaozhi`](projects/xiaozhi) | XiaoZhi AI voice assistant with 466x466 round AMOLED LVGL UI, ES8311 full-duplex audio, MQTT/WebSocket voice streaming, and MCP device tools | `a7a8977b-ce79-4d33-9937-5fe3b9c2d6cc` |
+| [`xiaozhi`](projects/xiaozhi) | XiaoZhi AI voice assistant with 466x466 round AMOLED LVGL UI, ES8311 full-duplex audio, MQTT/WebSocket voice streaming, and MCP device tools | `a75642a4-3cf4-4cd9-aace-cf740ed79418` |
 
 ## Layout
 

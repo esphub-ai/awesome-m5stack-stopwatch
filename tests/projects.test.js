@@ -57,7 +57,7 @@ test("repository passes full manifest and entrypoint validation", async () => {
   const bySlug = Object.fromEntries(projects.map((p) => [p.slug, p]));
   assert.equal(bySlug["chronotrace"]?.id, "fd73e486-fd93-46e5-85df-d3e7187f9625");
   assert.equal(bySlug["factory-demo"]?.id, "317a331e-d27a-4d2a-809a-f0f13682ff12");
-  assert.equal(bySlug["xiaozhi"]?.id, "a7a8977b-ce79-4d33-9937-5fe3b9c2d6cc");
+  assert.equal(bySlug["xiaozhi"]?.id, "a75642a4-3cf4-4cd9-aace-cf740ed79418");
   for (const p of projects) {
     assert.deepEqual(p.boards, ["m5stack/stopwatch"]);
     assert.equal(p.repo_path, `projects/${p.slug}`);

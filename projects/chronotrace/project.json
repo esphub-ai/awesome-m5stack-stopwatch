@@ -1,7 +1,7 @@
 {
   "id": "fd73e486-fd93-46e5-85df-d3e7187f9625",
   "name": "ChronoTrace",
-  "description": "Live interactive particle-fluid watch experience for M5Stack StopWatch. Particles react to gravity, touch, and sound, assembling into digital and analogue clocks, countdown timers, 40 built-in shapes, 9 animations, and up to 12 custom on-device drawings, with weather, BLE time calibration, and Chinese/English UI.",
+  "description": "EspHub port of oliverxing2025/StopWatch-ChronoTrace (commit a4bacbd2) for M5Stack Stopwatch. Live interactive particle-fluid watch experience for M5Stack StopWatch. Particles react to gravity, touch, and sound, assembling into digital and analogue clocks, countdown timers, 40 built-in shapes, 9 animations, and up to 12 custom on-device drawings, with weather, BLE time calibration, and Chinese/English UI.",
   "boards": [
     "m5stack/stopwatch"
   ],

@@ -172,7 +172,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     sdk_tag: sdk.tag,
     version: plan.version,
     projects: JSON.stringify(plan.buildProjects),
-    metadata_projects: JSON.stringify(plan.metadataProjects),
+    metadata_projects: JSON.stringify(plan.metadataProjects.filter((slug) => projects.find((p) => p.slug === slug)?.sync_metadata !== false)),
     shards: JSON.stringify(plan.shards),
     publish: String(plan.publish),
     promote: String(plan.promote),

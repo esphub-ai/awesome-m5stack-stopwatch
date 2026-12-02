@@ -1,5 +1,5 @@
 {
-  "id": "a7a8977b-ce79-4d33-9937-5fe3b9c2d6cc",
+  "id": "a75642a4-3cf4-4cd9-aace-cf740ed79418",
   "name": "XiaoZhi AI Assistant",
   "description": "EspHub port of 78/xiaozhi-esp32 (commit 9f0dafb2) for M5Stack Stopwatch. XiaoZhi AI voice assistant firmware for M5Stack StopWatch featuring the 466x466 round CO5300 AMOLED LVGL UI, ES8311 full-duplex audio codec, MQTT/WebSocket voice streaming, MCP device tools, and M5PM1/M5IOE1 power management.",
   "boards": [
@@ -19,5 +19,6 @@
     {
       "file": "images/standby.png"
     }
-  ]
+  ],
+  "sync_metadata": false
 }

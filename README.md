@@ -4,6 +4,15 @@ EspHub firmware projects for the [M5Stack StopWatch](https://shop.m5stack.com/pr
 
 Every project links `eh_agent` via CMake `FetchContent` at the tag pinned in `sdk.version` and publishes OTA-ready `app.bin` releases to [EspHub](https://esphub.ai) through the `/v1/projects` API.
 
+## On EspHub
+
+[EspHub](https://esphub.ai) gives coding agents such as Claude Code, Codex, and Cursor MCP tools to build, wirelessly OTA-flash, roll back, and remotely access ESP32 boards. The projects in this repository are published to the EspHub catalog and can be installed over the air.
+
+- **Board pages:** [M5Stack Stopwatch](https://esphub.ai/boards/m5stack/stopwatch)
+- **Project pages:** [ChronoTrace](https://esphub.ai/projects/chronotrace) · [StopWatch Factory Demo](https://esphub.ai/projects/stopwatch-factory-demo) · [Xiaozhi AI Voice Assistant](https://esphub.ai/projects/xiaozhi-ai-voice-assistant)
+- **Compare:** [ESP32-S3 boards with display](https://esphub.ai/boards/best/esp32-s3-display) · [ESP32 boards for voice & AI assistants](https://esphub.ai/boards/best/esp32-voice-ai) · [Battery-powered ESP32 boards](https://esphub.ai/boards/best/esp32-battery)
+- **Browse:** [All M5Stack boards](https://esphub.ai/boards/m5stack) · [All ESP32 boards](https://esphub.ai/boards) · [All projects](https://esphub.ai/projects)
+
 ## Projects
 
 | Project | Description | EspHub Project ID |
